@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AEDレスキュー迷路</title>
+<style>
+body{margin:0;padding:0;font-family:sans-serif;background:#f7f7f7;text-align:center;}
+#title-screen,#game-screen{margin-top:20px;}
+#title-screen h1{font-size:36px;color:#d32f2f;margin-bottom:12px;}
+button{padding:12px 24px;font-size:20px;background:#ff6666;color:white;border:none;border-radius:8px;cursor:pointer;margin:8px;}
+#container{display:flex;justify-content:center;align-items:flex-start;gap:10px;margin-top:10px;}
+#game-area{display:grid;gap:2px;background:#ccc;padding:5px;border-radius:12px;}
+.cell{width:60px;height:60px;display:flex;justify-content:center;align-items:center;font-size:24px;font-weight:bold;background:white;border-radius:4px;}
+.wall{background:#333;}
+.aed{background:#ff4d4d;color:white;font-size:16px;}
+.player{background:#4CAF50;color:white;}
+.target{background:#ffc107;color:black;}
+.enemy{background:#9c27b0;color:white;}
+#sidebar{font-size:16px;max-width:180px;line-height:1.4;text-align:left;}
+#info{font-size:18px;margin-bottom:8px;font-weight:bold;}
+#result{font-size:18px;margin-top:8px;font-weight:bold;}
+.control-btn{padding:12px;font-size:18px;margin:4px;}
+</style>
+</head>
+<body>
+
+<div id="title-screen">
+<h1>AEDレスキュー迷路</h1>
+<button id="start-btn">ゲーム開始</button>
+</div>
+
+<div id="game-screen" style="display:none;">
+<div id="info">残り時間: <span id="time">20</span>秒</div>
+<div id="container">
+<div id="game-area"></div>
+<div id="sidebar">
+<h3>操作方法</h3>
+矢印キーで移動<br>
+↑ 上 ↓ 下 ← 左 → 右<br><br>
+スマホ用ボタン<br>
+<div><button class="control-btn" data-dir="up">↑</button></div>
+<div>
+<button class="control-btn" data-dir="left">←</button>
+<button class="control-btn" data-dir="down">↓</button>
+<button class="control-btn" data-dir="right">→</button>
+</div>
+<br>
+✅ AED（赤）を取る<br>
+✅ 倒れている人（😵）の元へ<br>
+⚠️ 敵（👾）に触れるとゲームオーバー<br>
+制限時間：20秒
+</div>
+</div>
+<div id="result"></div>
+<button id="next-btn" style="display:none;">次のステージへ</button>
+<button id="retry-btn" style="display:none;">もう一度やる</button>
+</div>
+
+<script>
+const titleScreen=document.getElementById('title-screen');
+const gameScreen=document.getElementById('game-screen');
+const startBtn=document.getElementById('start-btn');
+const gameArea=document.getElementById('game-area');
+const timeDisplay=document.getElementById('time');
+const result=document.getElementById('result');
+const nextBtn=document.getElementById('next-btn');
+const retryBtn=document.getElementById('retry-btn');
+const controlBtns=document.querySelectorAll('.control-btn');
+
+let playerPos,aedPos,targetPos,enemyPositions=[];
+let maze,timer,enemyTimers=[];
+let timeLeft=20,gameActive=false,currentStage=0,hasAED=false;
+
+const stages=[
+[
+[1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,0,0,3,1],
+[1,0,1,1,1,1,1,0,1,1],
+[1,0,1,2,0,0,0,0,0,1],
+[1,0,1,1,1,0,1,1,0,1],
+[1,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,1]
+],
+[
+[1,1,1,1,1,1,1,1,1,1],
+[1,0,0,0,0,0,1,0,3,1],
+[1,1,1,1,1,0,1,0,1,1],
+[1,2,0,0,1,0,1,0,0,1],
+[1,1,1,0,1,0,1,1,0,1],
+[1,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,1,1,1,1,0,1],
+[1,1,1,1,1,1,1,1,1,1]
+],
+[
+[1,1,1,1,1,1,1,1,1,1],
+[1,0,1,0,0,0,0,0,3,1],
+[1,0,1,0,1,1,1,0,1,1],
+[1,0,1,2,0,0,1,0,0,1],
+[1,0,1,1,1,0,1,1,0,1],
+[1,0,0,0,0,0,0,0,0,1],
+[1,0,0,0,0,0,0,0,0,1],
+[1,1,1,1,1,1,1,1,1,1]
+]
+];
+
+function drawMaze(){
+  gameArea.innerHTML='';
+  gameArea.style.gridTemplateColumns=`repeat(${maze[0].length},60px)`;
+  gameArea.style.gridTemplateRows=`repeat(${maze.length},60px)`;
+  maze.forEach((row,y)=>{
+    row.forEach((cell,x)=>{
+      const div=document.createElement('div');
+      div.classList.add('cell');
+      if(cell===1) div.classList.add('wall');
+      if(cell===2){ div.classList.add('aed'); div.textContent='AED'; aedPos={x,y}; }
+      if(cell===3){ div.classList.add('target'); div.textContent='😵'; targetPos={x,y}; }
+      if(x===playerPos.x && y===playerPos.y){ div.classList.add('player'); div.textContent='🧍'; }
+      enemyPositions.forEach(enemy=>{ if(x===enemy.x && y===enemy.y){ div.classList.add('enemy'); div.textContent='👾'; } });
+      gameArea.appendChild(div);
+    });
+  });
+}
+
+function loadStage(stage){
+  maze=JSON.parse(JSON.stringify(stages[stage]));
+  playerPos={x:1,y:1}; hasAED=false;
+  enemyPositions=[];
+  if(stage===0) enemyPositions=[{x:8,y:6,speed:1000}];
+  if(stage===1) enemyPositions=[{x:8,y:6,speed:800}];
+  if(stage===2) enemyPositions=[{x:1,y:6,speed:700,horizontal:true},{x:8,y:6,speed:500}];
+  drawMaze();
+}
+
+function startTimer(){
+  clearInterval(timer);
+  timeLeft=20; timeDisplay.textContent=timeLeft;
+  gameActive=true;
+  timer=setInterval(()=>{
+    timeLeft--; timeDisplay.textContent=timeLeft;
+    if(timeLeft<=0) endGame('時間切れ！');
+  },1000);
+}
+
+function endGame(msg){
+  clearInterval(timer); enemyTimers.forEach(t=>clearInterval(t)); gameActive=false;
+  result.textContent=msg;
+  if(msg.includes('オーバー')||msg.includes('時間切れ')) retryBtn.style.display='inline-block';
+}
+
+function startEnemies(){
+  enemyTimers.forEach(t=>clearInterval(t));
+  enemyTimers=[];
+  enemyPositions.forEach(enemy=>{
+    let horiz=enemy.horizontal||false;
+    let t=setInterval(()=>{
+      if(!gameActive) return;
+      let nx=enemy.x,ny=enemy.y;
+      if(horiz){ nx+=(Math.random()>0.5?1:-1); if(maze[ny][nx]===1) nx=enemy.x; }
+      else{ ny+=(enemy.y>playerPos.y?-1:1); if(maze[ny][nx]===1) ny=enemy.y; }
+      enemy.x=nx; enemy.y=ny;
+      if(enemy.x===playerPos.x && enemy.y===playerPos.y){ endGame('ゲームオーバー！敵に捕まった'); }
+      drawMaze();
+    },enemy.speed);
+    enemyTimers.push(t);
+  });
+}
+
+function movePlayer(dir){
+  if(!gameActive) return;
+  const moves={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+  let nx=playerPos.x+moves[dir].x, ny=playerPos.y+moves[dir].y;
+  if(maze[ny][nx]!==1){
+    playerPos={x:nx,y:ny};
+    if(playerPos.x===aedPos.x && playerPos.y===aedPos.y){ maze[ny][nx]=0; hasAED=true; }
+    if(playerPos.x===targetPos.x && playerPos.y===targetPos.y && hasAED){
+      if(currentStage<stages.length-1){ endGame(`ステージ${currentStage+1}クリア！`); nextBtn.style.display='inline-block'; }
+      else{ endGame('🎉 全ステージクリア！おめでとう！'); }
+    }
+    enemyPositions.forEach(enemy=>{ if(enemy.x===playerPos.x && enemy.y===playerPos.y) endGame('ゲームオーバー！敵に捕まった'); });
+    drawMaze();
+  }
+}
+
+document.addEventListener('keydown',e=>{
+  const map={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right'};
+  if(map[e.key]) movePlayer(map[e.key]);
+});
+
+controlBtns.forEach(btn=>btn.addEventListener('click',()=>movePlayer(btn.dataset.dir)));
+
+startBtn.addEventListener('click',()=>{
+  titleScreen.style.display='none'; gameScreen.style.display='block';
+  currentStage=0; loadStage(currentStage); result.textContent=''; retryBtn.style.display='none'; nextBtn.style.display='none';
+  startTimer(); startEnemies();
+});
+
+nextBtn.addEventListener('click',()=>{
+  currentStage++; nextBtn.style.display='none'; result.textContent=''; loadStage(currentStage);
+  startTimer(); startEnemies();
+});
+
+retryBtn.addEventListener('click',()=>{
+  retryBtn.style.display='none'; result.textContent=''; loadStage(currentStage);
+  startTimer(); startEnemies();
+});
+</script>
+
+</body>
+</html>
